@@ -970,6 +970,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     }
   };
 
+  const saveTarget = useRef<string | undefined>(undefined);
   const copyName = organized && doc ? doc.name.replace(/\.pdf$/i, "") + " (organized).pdf" : doc?.name ?? "document.pdf";
   // Where the reader's page ended up in the organized copy; the first page if it was deleted.
   const organizedPage = (n: number) => organized ? Math.max(1, organized.findIndex(p => p.page === n) + 1) : n;
@@ -1010,12 +1011,16 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     }
   };
 
-  const download = async () => {
+  const download = async (saveAs = false) => {
     if (contentRef.current && !(await contentRef.current.finish())) return;
     const doc = docRef.current;
     if (!doc || savingCopy.current) return;
     savingCopy.current = true;
     const revision = editRevision.current;
+    const saveMessage = (result: Parameters<typeof savedMessage>[0]) => {
+      const text = savedMessage(result);
+      return window.folioDesktop && !saveAs ? text.replace("Saved a copy", "Saved").replace("Download started", "Saved") : text;
+    };
     try {
       const copy = await currentBytes(doc, organized);
       if (!copy || docRef.current !== doc) return;
@@ -1023,7 +1028,11 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
       if (docRef.current !== doc) return;
       const name = doc.sourceId ? copyName.replace(/\.pdf$/i, "") + " (edited).pdf" : copyName;
       const blob = pdfBlob(withText.bytes);
-      saveBlob(blob, /\.pdf$/i.test(name) ? name : name + ".pdf");
+      if (window.folioDesktop) {
+        const saved = await window.folioDesktop.saveDocument({token:saveTarget.current, name, data:withText.bytes, saveAs});
+        if (!saved) return;
+        saveTarget.current = saved.token;
+      } else saveBlob(blob, /\.pdf$/i.test(name) ? name : name + ".pdf");
       if (editRevision.current === revision) setDirty(false);
       const changes = changesForCopy(doc, copy.annotated, organized);
       let historyMessage = "";
@@ -1042,19 +1051,19 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         await openBytes(name, withText.bytes, undefined, beginOpen(), organizedPage(pageRef.current), undefined, doc, organized);
       } else if (organized) {
         setPageDraft(draft => draft?.pages === organized ? { ...draft, copy: withText.bytes } : draft);
-        flash(withText.problem ? savedMessage({ markup: copy.annotated, ...withText }) : "Downloading organized copy", withText.problem ? 6000 : undefined);
+        flash(withText.problem ? saveMessage({ markup: copy.annotated, ...withText }) : (window.folioDesktop ? "Saved" : "Downloading organized copy"), withText.problem ? 6000 : undefined);
       } else {
-        flash(savedMessage({ markup: copy.annotated, ...withText }), withText.problem ? 6000 : undefined);
+        flash(saveMessage({ markup: copy.annotated, ...withText }), withText.problem ? 6000 : undefined);
       }
       if (historyMessage) {
-        flash(historyMessage + (withText.problem ? ` ${savedMessage({ markup: copy.annotated, ...withText })}` : ""), 6000);
+        flash(historyMessage + (withText.problem ? ` ${saveMessage({ markup: copy.annotated, ...withText })}` : ""), 6000);
       } else if (doc.sourceId && withText.problem) {
-        flash(savedMessage({ markup: copy.annotated, ...withText }), 6000);
+        flash(saveMessage({ markup: copy.annotated, ...withText }), 6000);
       }
-    } catch {
+    } catch (error) {
       if (docRef.current === doc) {
         if (dirty) setDirty(true);
-        setError("Couldn't save a copy of this document.");
+        setError(error instanceof Error ? error.message : "Couldn't save this document. Check file permissions or use Save as.");
       }
     } finally { savingCopy.current = false; }
   };
@@ -1105,6 +1114,11 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
 
   useEffect(() => {
     const open = async (source: OpenSource) => {
+      saveTarget.current = undefined;
+      if (source.kind === "bytes") saveTarget.current = source.saveToken;
+      if (source.kind === "blob" && source.blob instanceof File && window.folioDesktop) {
+        try { saveTarget.current = await window.folioDesktop.rememberDocument(source.blob); } catch { /* First save will ask for a destination. */ }
+      }
       switch (source.kind) {
         case "bytes":
           await openBytes(source.name, new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength), source.password);
@@ -1255,7 +1269,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         requestAnimationFrame(() => document.getElementById("folio-search")?.focus());
       } else if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        download();
+        download(e.shiftKey);
       } else if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault();
         print();
@@ -1457,7 +1471,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
                   if (file) void insertImage(file);
                 }} />
               </>}
-              {(doc.sourceId || editorDirty) && <button aria-label="Save copy" title="Save edited copy" onClick={download}><Icon name="download" size={16} /><span>Save copy</span></button>}
+              {(doc.sourceId || editorDirty) && <button aria-label="Save" title="Save" onClick={() => download()}><Icon name="download" size={16} /><span>Save</span></button>}
             </div>
           )}
         </div>
@@ -1479,7 +1493,8 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
                     { kind: "action", icon: "plus", label: "New tab", shortcut: keys("Ctrl T"), onSelect: () => tabs.library() },
                     { kind: "action", icon: "close", label: "Close document", shortcut: keys("Ctrl W"), onSelect: () => void tabs.close(tabKey) },
                     { kind: "divider" },
-                    { kind: "action", icon: "download", label: "Save a copy", shortcut: keys("Ctrl S"), onSelect: download },
+                    { kind: "action", icon: "download", label: "Save", shortcut: keys("Ctrl S"), onSelect: () => download() },
+                    { kind: "action", icon: "download", label: "Save as…", shortcut: keys("Ctrl Shift S"), onSelect: () => download(true) },
                     { kind: "action", icon: "history", label: "Version history", onSelect: () => { setAiOpen(false); setHistoryOpen(true); } },
                     { kind: "action", icon: "print", label: "Print", shortcut: keys("Ctrl P"), onSelect: print },
                     { kind: "action", icon: "info", label: "Document info", onSelect: () => setDialog("info") },

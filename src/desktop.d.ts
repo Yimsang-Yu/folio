@@ -8,11 +8,13 @@ interface UpdateStatus {
 
 // Present only when Folio runs as the desktop app (see electron/preload.cjs).
 interface FolioDesktop {
+  rememberDocument(file: File): Promise<string>;
+  saveDocument(request: {token?: string; name: string; data: Uint8Array; saveAs: boolean}): Promise<{token: string; name: string} | null>;
   getPrinters(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>;
   printSheets(job: { images: string[]; paper: "Letter" | "A4" | "Legal"; landscape: boolean; dpi: 150 | 300 | 600;
     copies: number; printer: string; booklet: boolean }): Promise<{ ok: boolean; error?: string }>;
   /** `note` says where a converted Word document's PDF was saved. */
-  onOpenFile(callback: (name: string, data: Uint8Array, note?: string, token?: string) => void): () => void;
+  onOpenFile(callback: (name: string, data: Uint8Array, note?: string, token?: string, saveToken?: string) => void): () => void;
   onConverting(callback: (name: string, token: string) => void): () => void;
   onOpenFailed(callback: (message: string, token: string) => void): () => void;
   onTabCommand(callback: (command: "new" | "close" | "next" | "previous") => void): () => void;

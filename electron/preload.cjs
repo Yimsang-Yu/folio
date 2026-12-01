@@ -2,17 +2,19 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("folioDesktop", {
+  rememberDocument: file => ipcRenderer.invoke("folio:remember-document", webUtils.getPathForFile(file)),
+  saveDocument: request => ipcRenderer.invoke("folio:save-document", request),
   getPrinters: () => ipcRenderer.invoke("folio:printers"),
   printSheets: (job) => ipcRenderer.invoke("folio:print-sheets", job),
   /** Called with (name, data, note?) whenever a PDF is opened from Explorer, or a Word document has been converted. */
   onOpenFile(callback) {
-    const listener = (_e, file) => callback(file.name, new Uint8Array(file.data), file.note ?? undefined, file.token);
+    const listener = (_e, file) => callback(file.name, new Uint8Array(file.data), file.note ?? undefined, file.token, file.saveToken);
     ipcRenderer.on("folio:open-file", listener);
     return () => ipcRenderer.removeListener("folio:open-file", listener);
   },
   /** Called with the file name when a Word document starts converting, and with a message if it fails. */
   onConverting(callback) {
-    const listener = (_e, file) => callback(file.name, file.token);
+    const listener = (_e, file) => callback(file.name, file.token, file.saveToken);
     ipcRenderer.on("folio:converting", listener);
     return () => ipcRenderer.removeListener("folio:converting", listener);
   },

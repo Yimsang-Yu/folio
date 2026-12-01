@@ -1,3 +1,4 @@
+import { captureSave } from "./capture-save.mjs";
 import assert from "node:assert/strict";
 import { checkImageInsertion } from "./smoke-image-insertion.mjs";
 import { readFileSync } from "node:fs";
@@ -260,12 +261,7 @@ async function checkScanSelection(app, page) {
 }
 
 async function captureDownload(app, file) {
-  await app.evaluate(({ session }, file) => {
-    globalThis.folioReordered = new Promise(resolve => session.defaultSession.once("will-download", (_, item) => {
-      item.setSavePath(file);
-      item.once("done", (_, state) => resolve(state));
-    }));
-  }, file);
+  await captureSave(app, file, "folioReordered");
 }
 
 async function checkPenDrawing(app, page, folder, shots) {
@@ -344,7 +340,7 @@ async function checkPenDrawing(app, page, folder, shots) {
   await page.getByRole("button", { name: "Done", exact: true }).click();
   const file = path.join(folder, "pen-widths.pdf");
   await captureDownload(app, file);
-  await page.keyboard.press("ControlOrMeta+s");
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   const savedWidths = await page.evaluate(async bytes => {
     const task = pdfjsLib.getDocument({ data: Uint8Array.from(bytes) });
@@ -386,7 +382,7 @@ async function checkContentEditing(app, page, folder, shots) {
   const sheet = page.locator('.page[data-page-number="1"]');
   const item = name => sheet.getByRole("button", { name, exact: true });
   const input = sheet.getByRole("textbox", { name: "Edit text on page" });
-  const save = page.getByRole("button", { name: "Save copy", exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
   const uneditedLine = sheet.locator(".textLayer").getByText("Original", { exact: true }).first();
   await uneditedLine.waitFor();
   await page.screenshot({ path: path.join(shots, "before-pdf-edit.png") });
@@ -439,7 +435,7 @@ async function checkContentEditing(app, page, folder, shots) {
   await openEditor();
   const file = path.join(folder, "edited.pdf");
   await captureDownload(app, file);
-  await save.click();
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   await page.window.waitForFunction(() => document.title.startsWith("Objects (edited).pdf"));
   await page.getByRole("button", { name: "Bookmark page 2", pressed: true }).waitFor();
@@ -471,7 +467,7 @@ async function checkContentEditing(app, page, folder, shots) {
   await item("Original").click();
   await input.fill("");
   await captureDownload(app, path.join(folder, "removed-text.pdf"));
-  await page.keyboard.press("ControlOrMeta+s");
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   await page.window.waitForFunction(() => document.title.startsWith("Objects (edited) (edited).pdf"));
   const removed = page.locator('.page[data-page-number="1"] .textLayer');
@@ -506,7 +502,7 @@ async function checkContentEditing(app, page, folder, shots) {
   await input.fill("A tour of Folio"); await input.press("Enter");
   await item("A tour of Folio").waitFor();
   await captureDownload(app, path.join(folder, "edited-sample.pdf"));
-  await save.click();
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   await page.window.waitForFunction(() => document.title.startsWith("Text runs (edited).pdf"));
   await page.locator('.page[data-page-number="1"] .textLayer').getByText("A tour of Folio", { exact: true }).waitFor();
@@ -594,7 +590,7 @@ async function checkArabicEditing(app, page, folder, shots) {
   await text(greeting).waitFor();
   const file = path.join(folder, "arabic-copy.pdf");
   await captureDownload(app, file);
-  await page.getByRole("button", { name: "Save copy", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   const bytes = readFileSync(file);
   const extracted = await page.evaluate(async bytes => {
@@ -615,7 +611,7 @@ async function checkArabicEditing(app, page, folder, shots) {
   await input.press("Enter");
   await text("أهلا").waitFor();
   await captureDownload(app, path.join(folder, "arabic-edited-again.pdf"));
-  await page.getByRole("button", { name: "Save copy", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   console.log("ok  Arabic ligatures, diacritics, and numbers survive editing, saving, and reopening");
 }
@@ -1171,7 +1167,7 @@ export async function checkReaderTools(app, page, folder, shots) {
   await page.getByLabel("Move page 1 to").fill("2");
   await page.getByRole("button", { name: "Move", exact: true }).click();
   await captureDownload(app, path.join(folder, "organized-form.pdf"));
-  await page.keyboard.press("ControlOrMeta+s");
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   await openCopy.click();
   assert.equal(await app.evaluate(() => globalThis.folioReordered), "completed");
   await page.window.waitForFunction(() => document.title.startsWith("Form (organized).pdf"));

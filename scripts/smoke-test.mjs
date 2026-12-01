@@ -1,3 +1,4 @@
+import { captureSave } from "./capture-save.mjs";
 import { checkAiImages } from "./smoke-ai-images.mjs";
 // End-to-end smoke test, run in CI on Windows, macOS, and Linux (and locally with `npm run smoke`):
 // launches the built app in Electron, opens the sample document, and checks that pages render, text is
@@ -489,13 +490,8 @@ try {
   await page.locator(".textLayer span:not(.markedContent)").first().waitFor({ timeout: 30_000 });
   await page.waitForFunction(() => typeof window.releaseSavedMarks === "function");
   const copy = path.join(env.FOLIO_TEST_USER_DATA, "copy.pdf");
-  await app.evaluate(({ session }, file) => {
-    globalThis.folioCopySaved = new Promise((resolve) => session.defaultSession.once("will-download", (_event, item) => {
-      item.setSavePath(file);
-      item.once("done", (_done, state) => resolve(state));
-    }));
-  }, copy);
-  await page.keyboard.press("ControlOrMeta+s");
+  await captureSave(app, copy, "folioCopySaved");
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   await page.evaluate(() => window.releaseSavedMarks());
   assert.equal(await app.evaluate(() => globalThis.folioCopySaved), "completed");
   assert.equal(readFileSync(copy, "latin1").match(/\/Subtype\s*\/Highlight\b/g)?.length, 4);
@@ -714,13 +710,8 @@ try {
 
   // Saving a copy puts the recognized text into the file: reopened, it has the text at once and is not offered again.
   const scannedCopy = path.join(env.FOLIO_TEST_USER_DATA, "scanned-copy.pdf");
-  await app.evaluate(({ session }, file) => {
-    globalThis.folioScanSaved = new Promise((resolve) => session.defaultSession.once("will-download", (_event, item) => {
-      item.setSavePath(file);
-      item.once("done", (_done, state) => resolve(state));
-    }));
-  }, scannedCopy);
-  await page.keyboard.press("ControlOrMeta+s");
+  await captureSave(app, scannedCopy, "folioScanSaved");
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   await page.getByText("Saved a copy with the recognized text").waitFor({ timeout: 60_000 });
   assert.equal(await app.evaluate(() => globalThis.folioScanSaved), "completed");
   assert.equal(readFileSync(scannedCopy).subarray(0, 5).toString("latin1"), "%PDF-");

@@ -15,6 +15,8 @@ const { WORD_FILE, openWord } = require("./convert.cjs");
 const { registerPrinting } = require("./printing.cjs");
 const { MAX_DOCUMENT_BYTES, checkDiskPath, readRegular } = require("./document-files.cjs");
 
+const PERSONAL_BUILD = require("../package.json").folioPersonalBuild === true;
+if (PERSONAL_BUILD) app.setPath("userData", path.join(app.getPath("appData"), "Folio Personal Development"));
 if (!app.isPackaged && process.env.FOLIO_TEST_USER_DATA) app.setPath("userData", process.env.FOLIO_TEST_USER_DATA);
 // Automated tests drive a window that never appears, so a local run doesn't take over the screen or focus.
 const TEST_HIDDEN = !app.isPackaged && process.env.FOLIO_TEST_HIDDEN === "1";
@@ -57,6 +59,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win = null;
+const documentSaver = require("./document-save.cjs").createDocumentSaver(dialog, () => win);
 const OPENABLE = /\.(pdf|docx?)$/i;
 const pendingFiles = filesFromArgs(process.argv);
 let rendererReady = false;
@@ -96,7 +99,7 @@ async function sendFile(file) {
   try {
     checkDiskPath(file);
     const data = await readRegular(await fs.promises.realpath(file));
-    if (!target.isDestroyed()) target.webContents.send("folio:open-file", { name: path.basename(file), data });
+    if (!target.isDestroyed()) target.webContents.send("folio:open-file", { name: path.basename(file), data, saveToken: await documentSaver.remember(file, data) });
   } catch (err) {
     dialog.showErrorBox("Couldn't open file", `${file}\n\n${err.userMessage ?? err.message}`);
   }
@@ -214,6 +217,7 @@ function setupAutoUpdate() {
   // Installed Windows builds, Linux AppImages, and Macs check for updates. Dev runs and the portable Windows exe
   // don't; Linux packages (.deb) are updated by apt along with the rest of the system.
   // FOLIO_UPDATE_TEST lets the unpacked build be tested.
+  if (PERSONAL_BUILD) { updateStatus = { state: "unsupported" }; return; }
   const kind = installKind();
   if (kind === "package") {
     updateStatus = { state: "unsupported", message: "system" };
@@ -367,7 +371,7 @@ function createWindow() {
       cancelId: 1,
       title: "Unsaved changes",
       message: "One or more tabs have unsaved changes.",
-      detail: `Press ${IS_MAC ? "⌘S" : "Ctrl+S"} in each marked tab to save a copy before closing Folio.`,
+      detail: `Press ${IS_MAC ? "⌘S" : "Ctrl+S"} in each marked tab to save your changes before closing Folio.`,
     });
     if (choice === 0) e.preventDefault();
   });
@@ -564,6 +568,12 @@ if (!app.requestSingleInstanceLock()) {
 
     ai.register(handle, (channel, payload) => win?.webContents.send(channel, payload), { confirmLocal: (url, addresses) => confirmLocalAddress(url, addresses) });
     registerPrinting(handle, () => win);
+    handle("folio:save-document", (_event, request) => documentSaver.save(request));
+    handle("folio:remember-document", async (_event, file) => {
+      checkDiskPath(file);
+      if (!/\.pdf$/i.test(file)) throw new Error("Not a PDF");
+      return documentSaver.remember(file, await readRegular(await fs.promises.realpath(file)));
+    });
 
     handle("folio:ready", () => {
       rendererReady = true;

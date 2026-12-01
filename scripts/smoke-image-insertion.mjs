@@ -1,3 +1,4 @@
+import { captureSave } from "./capture-save.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -96,13 +97,9 @@ export async function checkImageInsertion(app, page, folder, shots) {
   await drag(page.getByRole("button", { name: "Resize image from top left" }), -24, -15);
   const second = await relative();
   const file = path.join(folder,"images-added.pdf");
-  await app.evaluate(({session}, file) => {
-    globalThis.savedImageCopy = new Promise(resolve => session.defaultSession.once("will-download", (_,item) => {
-      item.setSavePath(file); item.once("done", (_,state) => resolve(state));
-    }));
-  },file);
+  await captureSave(app, file, "savedImageCopy");
   // Save while the pasted image is still selected.
-  await page.getByRole("button", { name: "Save copy", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+Shift+s");
   assert.equal(await app.evaluate(() => globalThis.savedImageCopy), "completed");
   const bytes = readFileSync(file);
   const bounds = await page.evaluate(async bytes => {
