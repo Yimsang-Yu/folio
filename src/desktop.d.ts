@@ -8,6 +8,7 @@ interface UpdateStatus {
 
 // Present only when Folio runs as the desktop app (see electron/preload.cjs).
 interface FolioDesktop {
+  reopenDocument(token: string): Promise<{name: string; data: Uint8Array; token: string} | null>;
   rememberDocument(file: File): Promise<string>;
   saveDocument(request: {token?: string; name: string; data: Uint8Array; saveAs: boolean}): Promise<{token: string; name: string} | null>;
   getPrinters(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>;

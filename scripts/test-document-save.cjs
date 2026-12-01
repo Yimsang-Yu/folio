@@ -28,3 +28,25 @@ test('direct saves, Save as, cancellation, conflicts and invalid bytes',async()=
  assert.deepEqual((await fs.readdir(dir)).sort(),['copy.pdf','original.pdf']);
  } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
+
+test('destinations persist across restarts and reopening reads current disk bytes', async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'folio-reopen-'));
+ try {
+ const file=path.join(dir,'source.pdf'), registry=()=>path.join(dir,'targets.json');
+ const initial=Buffer.from('%PDF-1.7\ninitial'), edited=Buffer.from('%PDF-1.7\nedited');
+ await fs.writeFile(file,initial);
+ const dialog={showSaveDialog:async()=>{throw new Error('Unexpected dialog');}};
+ const first=createDocumentSaver(dialog,()=>null,registry);
+ const token=await first.remember(file,initial);
+ await first.save({token,data:edited});
+ const restarted=createDocumentSaver(dialog,()=>null,registry);
+ const reopened=await restarted.reopen(token);
+ assert.deepEqual(reopened.data,edited);
+ await restarted.save({token:reopened.token,data:initial});
+ const changed=Buffer.from('%PDF-1.7\nchanged outside');await fs.writeFile(file,changed);
+ const again=await restarted.reopen(token);assert.deepEqual(again.data,changed);
+ await restarted.save({token:again.token,data:edited});
+ await assert.rejects(restarted.save({token:reopened.token,data:initial}),/changed outside/);
+ await fs.unlink(file);await assert.rejects(restarted.reopen(token));
+ } finally {await fs.rm(dir,{recursive:true,force:true});}
+});

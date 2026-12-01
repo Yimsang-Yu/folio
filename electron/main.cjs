@@ -59,7 +59,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win = null;
-const documentSaver = require("./document-save.cjs").createDocumentSaver(dialog, () => win);
+const documentSaver = require("./document-save.cjs").createDocumentSaver(dialog, () => win, () => path.join(app.getPath("userData"), "document-destinations.json"));
 const OPENABLE = /\.(pdf|docx?)$/i;
 const pendingFiles = filesFromArgs(process.argv);
 let rendererReady = false;
@@ -568,6 +568,7 @@ if (!app.requestSingleInstanceLock()) {
 
     ai.register(handle, (channel, payload) => win?.webContents.send(channel, payload), { confirmLocal: (url, addresses) => confirmLocalAddress(url, addresses) });
     registerPrinting(handle, () => win);
+    handle("folio:reopen-document", (_event, token) => documentSaver.reopen(token));
     handle("folio:save-document", (_event, request) => documentSaver.save(request));
     handle("folio:remember-document", async (_event, file) => {
       checkDiskPath(file);

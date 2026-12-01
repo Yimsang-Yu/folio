@@ -1,6 +1,7 @@
 // Recently opened files, kept locally in IndexedDB so they can be reopened with one click.
 
 export interface RecentFile {
+  saveToken?: string;
   id: string;
   name: string;
   size: number;
@@ -134,6 +135,14 @@ export async function saveRecent(file: RecentFile) {
   } catch {
     /* storage may be unavailable (private mode); recent files are best-effort */
   }
+}
+
+export async function updateSaveTarget(id: string, saveToken: string) {
+  await tx("readwrite", store => {
+    const request = store.get(id);
+    request.onsuccess = () => { if (request.result) store.put({ ...request.result, saveToken }); };
+    return request;
+  });
 }
 
 export async function updateLastPage(id: string, lastPage: number) {

@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("folioDesktop", {
+  reopenDocument: token => ipcRenderer.invoke("folio:reopen-document", token),
   rememberDocument: file => ipcRenderer.invoke("folio:remember-document", webUtils.getPathForFile(file)),
   saveDocument: request => ipcRenderer.invoke("folio:save-document", request),
   getPrinters: () => ipcRenderer.invoke("folio:printers"),

@@ -3,13 +3,14 @@ import { getRecent } from "./recent";
 
 export type OpenSource =
   | { kind: "bytes"; saveToken?: string; name: string; data: Uint8Array; note?: string; password?: string }
-  | { kind: "blob"; name: string; blob: Blob; recentId?: string }
+  | { kind: "blob"; saveToken?: string; name: string; blob: Blob; recentId?: string }
   | { kind: "word"; name: string; file: File }
   | { kind: "url"; name: string; url: string }
   | { kind: "sample" | "converting"; name: string }
   | { kind: "error"; name: string; message: string };
 
 interface Reader {
+  setSaveTarget?(token: string): void;
   open(source: OpenSource): void;
   flush(): Promise<void>;
 }
@@ -127,12 +128,13 @@ export class DocumentTabs {
     this.deliver(tab);
     this.changed();
   }
-  opened(key: number, id: string, name: string) {
+  opened(key: number, id: string, name: string, saveToken?: string) {
     const tab = this.entry(key);
     if (!tab || tab.closing) return false;
     // Recent, notes and chat are keyed by content. Two editors for identical bytes would overwrite each other.
     const other = this.entries.find(candidate => candidate !== tab && !candidate.closing && candidate.contentId === id);
     if (other) {
+      if (saveToken) other.reader?.setSaveTarget?.(saveToken);
       if (this.active === key) this.select(other.key);
       void this.close(key);
       return false;
@@ -204,6 +206,6 @@ export class DocumentTabs {
     });
     if (await desktop?.ready() || !last || this.revision !== initial) return;
     const recent = await getRecent(last);
-    if (recent && this.revision === initial) this.open([{ kind: "blob", name: recent.name, blob: recent.data, recentId: recent.id }]);
+    if (recent && this.revision === initial) this.open([{ kind: "blob", name: recent.name, blob: recent.data, recentId: recent.id, saveToken: recent.saveToken }]);
   }
 }

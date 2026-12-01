@@ -10,7 +10,7 @@ import {
 } from "./viewer";
 import { AnnotationEditorParamsType, AnnotationEditorType } from "pdfjs-dist";
 import { loadPdf, copyPdfPages, thumbnailDataUrl, type PDFDocumentProxy } from "./pdf";
-import { contentKey, getRecent, MAX_RECENT_FILE_BYTES, onStoredDataCleared, removeRecent, saveRecent, updateLastPage } from "./recent";
+import { contentKey, getRecent, MAX_RECENT_FILE_BYTES, onStoredDataCleared, removeRecent, saveRecent, updateSaveTarget, updateLastPage } from "./recent";
 import { readPdfBlob, readPdfResponse } from "./pdfInput";
 import { draftChanged, type DraftPage, type PageDraft } from "./organize";
 import { FIT_SCALES, readView, writeView, type ReadingView } from "./session";
@@ -465,7 +465,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         signal.throwIfAborted();
         const previous = revision ?? exported;
         if (previous && docRef.current !== previous) return false;
-        if (!revision && !tabs.opened(tabKey, id, name)) return false;
+        if (!revision && !tabs.opened(tabKey, id, name, saveTarget.current)) return false;
         const saved = previous ? readView(previous.id) ?? { page: pageRef.current, scale: viewer.currentScaleValue,
           rotation: viewer.pagesRotation, ...preferencesRef.current } : readView(id);
         restoreRef.current = initialPage && !previous ? null : saved;
@@ -542,6 +542,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
             name,
             size: data.byteLength,
             pages: pdf.numPages,
+            saveToken: saveTarget.current,
             openedAt: Date.now(),
             lastPage: pageRef.current,
             thumb,
@@ -1032,6 +1033,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         const saved = await window.folioDesktop.saveDocument({token:saveTarget.current, name, data:withText.bytes, saveAs});
         if (!saved) return;
         saveTarget.current = saved.token;
+        if (!doc.password) await updateSaveTarget(doc.sourceId ?? doc.id, saved.token).catch(() => {});
       } else saveBlob(blob, /\.pdf$/i.test(name) ? name : name + ".pdf");
       if (editRevision.current === revision) setDirty(false);
       const changes = changesForCopy(doc, copy.annotated, organized);
@@ -1116,8 +1118,8 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
     const open = async (source: OpenSource) => {
       saveTarget.current = undefined;
       if (source.kind === "bytes") saveTarget.current = source.saveToken;
-      if (source.kind === "blob" && source.blob instanceof File && window.folioDesktop) {
-        try { saveTarget.current = await window.folioDesktop.rememberDocument(source.blob); } catch { /* First save will ask for a destination. */ }
+      if (source.kind === "blob" && "name" in source.blob && window.folioDesktop) {
+        try { saveTarget.current = await window.folioDesktop.rememberDocument(source.blob as File); } catch { /* First save will ask for a destination. */ }
       }
       switch (source.kind) {
         case "bytes":
@@ -1125,6 +1127,16 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
           if (source.note && docRef.current?.name === source.name) flash(source.note);
           break;
         case "blob":
+          if (source.saveToken && window.folioDesktop) {
+            try {
+              const disk = await window.folioDesktop.reopenDocument(source.saveToken);
+              if (disk) {
+                saveTarget.current = disk.token;
+                await openBytes(disk.name, new Uint8Array(disk.data));
+                break;
+              }
+            } catch { flash("The original file is unavailable. Opening the cached copy; use Save as to keep changes.", 6000); }
+          }
           if (!await openBlob(source.name, source.blob) && source.recentId) void removeRecent(source.recentId);
           break;
         case "word": {
@@ -1149,7 +1161,13 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         case "error": setLoading(false); setToast(null); setError(source.message); tabs.failed(tabKey); break;
       }
     };
-    tabs.bind(tabKey, { open: source => { void open(source); }, flush: async () => {
+    tabs.bind(tabKey, { setSaveTarget: token => {
+      if (!saveTarget.current) {
+        saveTarget.current = token;
+        const current = docRef.current;
+        if (current && !current.password) void updateSaveTarget(current.sourceId ?? current.id, token).catch(() => {});
+      }
+    }, open: source => { void open(source); }, flush: async () => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       markupRef.current?.sync();
       await markupRef.current?.flush();
@@ -1737,7 +1755,7 @@ export default function App({ tabs, tabKey, upgradeNotes }: { tabs: DocumentTabs
         )}
       </div>
 
-      {!doc && <Welcome active={active} onPick={pickFile} onOpenUrl={() => openUrlDialog()} onOpenRecent={file => tabs.open([{ kind: "blob", name: file.name, blob: file.data, recentId: file.id }])}
+      {!doc && <Welcome active={active} onPick={pickFile} onOpenUrl={() => openUrlDialog()} onOpenRecent={file => tabs.open([{ kind: "blob", name: file.name, blob: file.data, recentId: file.id, saveToken: file.saveToken }])}
         onSample={() => tabs.open([{ kind: "sample", name: "Folio sample.pdf" }])} loading={loading} />}
 
       {loading && doc && <div className="loading-bar" />}
